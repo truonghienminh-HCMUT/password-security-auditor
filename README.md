@@ -1,8 +1,8 @@
 # Password Security Auditor
 
-[![CI](https://github.com/truonghienminh-HCMUT/password-security-auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/truonghienminh-HCMUT/password-security-auditor/actions/workflows/ci.yml)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
+[![CI](https://img.shields.io/github/actions/workflow/status/truonghienminh-HCMUT/password-security-auditor/ci.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/truonghienminh-HCMUT/password-security-auditor/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)
 
 A command-line tool that tells you how strong a password **really** is, checks
 whether it has leaked in a data breach without ever sending it anywhere, and
@@ -129,6 +129,7 @@ already in every attacker's wordlist.
 ### 3. Breach check with k-anonymity
 
 ```mermaid
+%%{init: {"sequence": {"mirrorActors": false}}}%%
 sequenceDiagram
     participant You as pwaudit (your machine)
     participant HIBP as api.pwnedpasswords.com
