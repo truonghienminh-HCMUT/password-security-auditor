@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Audit password strength, check for breaches with Have I Been Pwned, and generate strong passwords."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Trương Hiển Minh" }]
 requires-python = ">=3.10"
 dependencies = ["requests>=2.31"]
