@@ -10,7 +10,8 @@ from .patterns import PATTERN_ADVICE, Match, analyze
 
 MIN_LENGTH = 12
 
-# (regex, characters in the class, suggestion if missing), in suggestion order.
+# (regex, number of characters in the class, suggestion if it's missing),
+# listed in the order the suggestions should appear.
 CHARACTER_CLASSES = [
     (r"[A-Z]", 26, "Add an uppercase letter (A-Z)."),
     (r"[a-z]", 26, "Add a lowercase letter (a-z)."),
@@ -58,9 +59,11 @@ def audit(password: str, check_breach: bool = True, use_cache: bool = True) -> d
         "length": len(password),
         "entropy_if_random": raw_entropy,
         "entropy": entropy,
-        # A leaked password is in every attacker's wordlist, whatever its entropy.
+        # A leaked password is already in every attacker's wordlist, so its entropy doesn't matter.
         "rating": "WEAK" if breach["count"] else rate(entropy),
-        "patterns": [{"kind": m.kind, "token": m.token, "detail": m.detail} for m in patterns],
+        # Only say where each pattern is, not what it is. The report might be read
+        # over someone's shoulder, saved to a file or left in the terminal scrollback.
+        "patterns": [{"kind": m.kind, "start": m.start, "end": m.end, "detail": m.detail} for m in patterns],
         "suggestions": suggest(password, patterns),
         "breach": breach,
     }

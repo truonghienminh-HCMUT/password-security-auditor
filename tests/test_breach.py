@@ -1,4 +1,4 @@
-"""Tests for breach.py. HIBP is mocked: no network, and the real cache is not touched."""
+"""Tests for breach.py. HIBP is mocked, so there's no network access and the real cache isn't touched."""
 
 import hashlib
 import os
@@ -72,10 +72,10 @@ class TestBreach(unittest.TestCase):
         self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
 
     def test_unexpected_answer_is_an_error_and_not_cached(self):
-        # Any 200 answer that is not a list of hashes would be read as "not found":
-        # a false all-clear, repeated for a week if it were cached. Made-up samples:
+        # A 200 reply that isn't a list of hashes would look like "not found", a false
+        # all-clear that would stick around for a week if it got cached. Made-up examples:
         for text in (
-            "<html><body>Access denied by proxy</body></html>",  # a page from a proxy the machine trusts
+            "<html><body>Access denied by proxy</body></html>",  # an error page from a trusted proxy
             ANSWER[:20],  # a reply cut off in the middle of a hash
             "",  # an empty reply
         ):

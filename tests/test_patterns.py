@@ -50,6 +50,14 @@ class TestDictionary(unittest.TestCase):
     def test_vietnamese(self):
         self.assertIn("anhyeuem", tokens(find_dictionary("anhyeuem2006")))
 
+    def test_detail_hides_the_word_and_its_rank(self):
+        # With "#2" you could just open the wordlist and read line 2.
+        match = find_dictionary("p@ssw0rd", ranks={"password": 2})[0]
+        self.assertEqual(match.detail, "among the 100 most common passwords, in leetspeak")
+        self.assertEqual(
+            find_dictionary("hello", ranks={"hello": 5000})[0].detail, "a common password, word or name"
+        )
+
 
 class TestRepeats(unittest.TestCase):
     def test_single_char(self):
@@ -57,6 +65,10 @@ class TestRepeats(unittest.TestCase):
 
     def test_block(self):
         self.assertEqual(tokens(find_repeats("abcabcabc", 4.7)), ["abcabcabc"])
+
+    def test_detail_hides_the_block(self):
+        detail = find_repeats("xyzxyzxyz", 4.7)[0].detail
+        self.assertEqual(detail, "a 3-character block repeated 3 times")
 
     def test_greedy_beats_lazy(self):
         self.assertEqual(tokens(find_repeats("aabaab", 4.7)), ["aabaab"])

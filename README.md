@@ -24,9 +24,10 @@ Entropy if random: 71.45 bits
 Entropy after pattern check: 25.14 bits
 Rating: WEAK
 
-Patterns found:
-- dictionary: 'Minh' (common word #137)
-- date: '01012006' (date)
+Patterns found (characters hidden):
+  WWWWDDDDDDDD
+  W  dictionary  characters 1-4    among the 1,000 most common passwords
+  D  date        characters 5-12   date
 
 Suggestions to improve your password:
 - Avoid common passwords, words and names; leetspeak (p@ssw0rd) does not help.
@@ -53,7 +54,9 @@ birthday. A breach check alone would call it safe.
 - **Scriptable**: JSON output and passwords read from standard input.
 - **Private by design**: the password is never a command-line argument (those
   end up in your shell history), and breach answers are cached locally so a
-  repeated check needs no network.
+  repeated check needs no network. The report, JSON included, never shows the
+  password or any part of it: patterns are given by position (`characters 1-4`),
+  and a common word by how common it is, not its exact rank, which would name it.
 
 ## Installation
 

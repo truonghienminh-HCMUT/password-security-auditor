@@ -8,9 +8,9 @@ Usage:
   python -m pwaudit generate --words 6  generate a passphrase
   python -m pwaudit -h                  show every option
 
-The password is never taken as a command-line argument: arguments are saved
-in your shell history and visible to other programs. It is typed at a hidden
-prompt, or piped in with --stdin.
+The password can't be passed as a command-line argument, because arguments
+end up in your shell history and other programs can see them. Type it at the
+hidden prompt, or pipe it in with --stdin.
 """
 
 import argparse
@@ -23,9 +23,21 @@ from .strength import audit
 
 COMMANDS = ("check", "generate")
 DEFAULT_LENGTH = 16
-# The pattern check takes time growing with the square of the length: a few
-# hundred characters are instant, but a whole file piped in by mistake would hang.
+# The pattern check gets slower with the square of the length. A few hundred
+# characters is instant, but piping in a whole file by mistake would hang.
 MAX_PASSWORD_LENGTH = 256
+
+# The letter each pattern kind gets in the pattern map. "." is a random character.
+MAP_LETTERS = {"dictionary": "W", "repeat": "R", "sequence": "S", "keyboard": "K", "date": "D"}
+MAP_RANDOM = "."
+
+
+def pattern_map(length: int, patterns: list[dict]) -> str:
+    """Return a map of where the patterns are, like "WWWWWWWWSSSS", without any real characters."""
+    cells = [MAP_RANDOM] * length
+    for p in patterns:
+        cells[p["start"] : p["end"]] = MAP_LETTERS[p["kind"]] * (p["end"] - p["start"])
+    return "".join(cells)
 
 
 def print_report(result: dict) -> None:
@@ -36,9 +48,11 @@ def print_report(result: dict) -> None:
     print(f"Rating: {result['rating']}")
 
     if result["patterns"]:
-        print("\nPatterns found:")
+        print("\nPatterns found (characters hidden):")
+        print(f"  {pattern_map(result['length'], result['patterns'])}")
         for p in result["patterns"]:
-            print(f"- {p['kind']}: '{p['token']}' ({p['detail']})")
+            where = f"characters {p['start'] + 1}-{p['end']}"
+            print(f"  {MAP_LETTERS[p['kind']]}  {p['kind']:<10}  {where:<16}  {p['detail']}")
 
     if result["suggestions"]:
         print("\nSuggestions to improve your password:")
@@ -67,7 +81,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             print("=" * 55, "PASSWORD SECURITY AUDITOR & BREACH CHECKER", "=" * 55, sep="\n")
         try:
             password = getpass.getpass("Enter your password: ")
-        except EOFError:  # Ctrl+D, or nothing to read
+        except EOFError:  # Ctrl+D, or there was nothing to read
             password = ""
 
     if not password:
@@ -97,7 +111,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         how = f"{length} random characters" + (", no symbols" if args.no_symbols else "")
 
     passwords = [pw for pw, _ in results]
-    entropy = results[0][1]  # the same for every result
+    entropy = results[0][1]  # every result has the same entropy
     if args.json:
         print(json.dumps({"passwords": passwords, "entropy": entropy, "method": how}, indent=2))
     else:
@@ -107,7 +121,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def int_between(low: int, high: int):
-    """An argparse type: an int from low to high."""
+    """An argparse type that only accepts an int between low and high."""
 
     def parse(text: str) -> int:
         value = int(text)
@@ -140,8 +154,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     gen = sub.add_parser("generate", help="generate a random password or passphrase")
     kind = gen.add_mutually_exclusive_group()
-    # No default here: argparse misses a clash with --words when the value
-    # given equals the default ("--length 16 --words 6"). cmd_generate fills it in.
+    # No default here on purpose. With a default of 16, argparse wouldn't see
+    # "--length 16 --words 6" as a clash, so cmd_generate fills in the default.
     kind.add_argument(
         "--length", type=int_between(8, 128), help=f"password length (default: {DEFAULT_LENGTH})"
     )
@@ -161,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    # With no command, "check" is assumed: "pwaudit --json" = "pwaudit check --json".
+    # No command means "check", so "pwaudit --json" is the same as "pwaudit check --json".
     if not argv or argv[0] not in (*COMMANDS, "-h", "--help"):
         argv = ["check", *argv]
     args = build_parser().parse_args(argv)
@@ -170,12 +184,15 @@ def main(argv: list[str] | None = None) -> int:
 
 def run() -> None:
     """Entry point for both `pwaudit` and `python -m pwaudit`."""
-    # Pipes on Windows use the legacy code page (e.g. cp1252) by default, which
-    # would read a piped "mậtkhẩu" as 11 characters and check the wrong hash.
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
+    # On Windows, pipes default to the old code page (e.g. cp1252), which would
+    # read a piped "mậtkhẩu" as 11 characters and check the wrong hash. stdin
+    # gets utf-8-sig because PowerShell sometimes puts a BOM in front of piped
+    # text, and we don't want that counted as part of the password.
+    sys.stdin.reconfigure(encoding="utf-8-sig")
+    for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
-    except KeyboardInterrupt:  # Ctrl+C at the prompt: quit quietly, no traceback
+    except KeyboardInterrupt:  # Ctrl+C at the prompt should just exit, without a traceback
         print(file=sys.stderr)
         sys.exit(130)

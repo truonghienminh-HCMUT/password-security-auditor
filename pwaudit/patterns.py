@@ -2,9 +2,9 @@
 
 The raw entropy formula (length * log2(pool size)) assumes every character was
 picked at random. Real passwords are built from words, dates, keyboard walks
-and repeats, and attackers try those first. This module finds such patterns
-and charges each one only the bits an attacker needs to guess it, instead of
-the full bits of its characters.
+and repeats, and attackers try those first. This module finds those patterns
+and only counts the bits an attacker would need to guess each one, not the
+full bits of its characters.
 
 Pattern costs are rough estimates, in the spirit of Dropbox's zxcvbn.
 """
@@ -18,14 +18,14 @@ from pathlib import Path
 
 WORDLIST_PATH = Path(__file__).parent / "data" / "common_passwords.txt"
 
-MIN_WORD_LEN = 3  # shorter "words" would match almost anything
-MIN_WALK_LEN = 4  # "qwe" or "asd" alone are too common to flag
+MIN_WORD_LEN = 3  # any shorter and almost everything would count as a word
+MIN_WALK_LEN = 4  # "qwe" or "asd" on their own are too common to bother flagging
 MIN_SEQUENCE_LEN = 3
 MIN_REPEAT_LEN = 3
 
-# The attacker also has to guess which patterns the password is made of,
-# so each pattern used costs a little extra. This also prefers one long
-# pattern ("01012006") over several short ones ("0101" + "2006").
+# The attacker also has to guess which patterns the password is made of, so
+# each pattern adds a little extra. It also makes one long pattern ("01012006")
+# win over several short ones ("0101" + "2006").
 PATTERN_OVERHEAD_BITS = 1
 
 PATTERN_ADVICE = {
@@ -40,10 +40,12 @@ PATTERN_ADVICE = {
 @dataclass
 class Match:
     kind: str  # a key of PATTERN_ADVICE
-    token: str  # the matched part of the password
+    token: str  # the matched text, so never show it to the user
     start: int  # index of the first character
     end: int  # index just after the last character
     bits: float  # estimated bits an attacker needs to guess this part
+    # This one does go in the report, so it can't give the password away. No word,
+    # no repeated block, and no exact rank (you could look that up in the wordlist).
     detail: str = ""
 
 
@@ -51,7 +53,7 @@ def _capitalization_bits(token: str) -> float:
     if token == token.lower():
         return 0
     if token[0].isupper() and token[1:] == token[1:].lower():
-        return 1  # "Password": the most common way to add a capital
+        return 1  # like "Password", the most common way people add a capital
     return 2  # other mixes of upper and lower case
 
 
@@ -86,6 +88,14 @@ def load_wordlist() -> dict[str, int]:
     return ranks
 
 
+# Say how common the word is, but not its exact rank, since "#2" would give it away.
+RANK_BUCKETS = [(100, "among the 100 most common passwords"), (1000, "among the 1,000 most common passwords")]
+
+
+def _rank_bucket(rank: int) -> str:
+    return next((text for top, text in RANK_BUCKETS if rank <= top), "a common password, word or name")
+
+
 def find_dictionary(password: str, ranks: dict[str, int] | None = None) -> list[Match]:
     if ranks is None:
         ranks = load_wordlist()
@@ -102,9 +112,9 @@ def find_dictionary(password: str, ranks: dict[str, int] | None = None) -> list[
             rank = ranks[word]
             substitutions = sum(a != b for a, b in zip(plain, word, strict=True))  # 0 unless leetspeak
             bits = math.log2(rank + 1) + _capitalization_bits(password[i:j]) + substitutions
-            detail = f"common word #{rank}"
+            detail = _rank_bucket(rank)
             if substitutions:
-                detail = f"'{word}' in leetspeak, {detail}"
+                detail += ", in leetspeak"
             matches.append(Match("dictionary", password[i:j], i, j, bits, detail))
     return matches
 
@@ -121,8 +131,8 @@ def find_repeats(password: str, char_bits: float) -> list[Match]:
 
     while greedy := GREEDY_REPEAT.search(password, pos):
         lazy = LAZY_REPEAT.search(password, pos)
-        # Both start at the same place; keep whichever covers more.
-        # "aabaab": lazy finds "aa", greedy finds "aabaab".
+        # Both matches start at the same spot, so keep the longer one.
+        # For "aabaab", lazy finds "aa" but greedy finds "aabaab".
         m = max(lazy, greedy, key=lambda m: len(m.group(0)))
         token = m.group(0)
 
@@ -132,9 +142,10 @@ def find_repeats(password: str, char_bits: float) -> list[Match]:
 
         unit = LAZY_REPEAT.fullmatch(token).group(1)
         count = len(token) // len(unit)
-        # Guess the unit once, then how many times it repeats.
+        # The attacker guesses the unit once, then how many times it repeats.
         bits = len(unit) * char_bits + math.log2(count)
-        matches.append(Match("repeat", token, m.start(), m.end(), bits, f"'{unit}' repeated {count} times"))
+        detail = f"a {len(unit)}-character block repeated {count} times"
+        matches.append(Match("repeat", token, m.start(), m.end(), bits, detail))
         pos = m.end()
     return matches
 
@@ -166,7 +177,7 @@ def find_sequences(password: str) -> list[Match]:
             j += 1
 
         if j - i >= MIN_SEQUENCE_LEN:
-            # Guess the starting character, the length, and the direction.
+            # The attacker guesses the first character, the length and the direction.
             bits = math.log2(len(cls)) + math.log2(j - i) + (delta == -1)
             direction = "ascending" if delta == 1 else "descending"
             matches.append(Match("sequence", password[i:j], i, j, bits, direction))
@@ -176,8 +187,8 @@ def find_sequences(password: str) -> list[Match]:
 
 # --- Keyboard walks: "qwerty", "asdf", "1qaz2wsx" ---------------------------
 
-# Rows of a US keyboard, plus its columns read top to bottom.
-# A walk can go along any of them, forwards or backwards.
+# Rows of a US keyboard, plus its columns read top to bottom. A walk can
+# follow any of them, forwards or backwards.
 KEYBOARD_ROWS = [
     "`1234567890-=",
     "~!@#$%^&*()_+",
@@ -202,7 +213,8 @@ def find_keyboard_walks(password: str) -> list[Match]:
                 detail = "keyboard row, backwards"
             else:
                 continue
-            # Guess the starting key and the length (direction is in START_BITS).
+            # The attacker guesses the starting key and the length. The direction
+            # is already counted in KEYBOARD_START_BITS.
             token = password[i:j]
             bits = KEYBOARD_START_BITS + math.log2(len(token)) + _capitalization_bits(token)
             matches.append(Match("keyboard", token, i, j, bits, detail))
@@ -215,7 +227,7 @@ YEAR_MIN, YEAR_MAX = 1950, 2039
 YEAR_BITS = math.log2(YEAR_MAX - YEAR_MIN + 1)
 DAY_MONTH_BITS = math.log2(31 * 12)
 DATE_BITS = {"year": YEAR_BITS, "day and month": DAY_MONTH_BITS, "date": DAY_MONTH_BITS + YEAR_BITS}
-SEPARATOR_BITS = 2  # which of "-/._" was used
+SEPARATOR_BITS = 2  # which separator was used, out of "-/._"
 
 SEPARATED_DATE = re.compile(r"(\d{1,4})([-/._])(\d{1,2})\2(\d{1,4})")
 
@@ -289,18 +301,19 @@ def find_patterns(password: str, char_bits: float) -> list[Match]:
 def analyze(password: str, char_bits: float) -> tuple[float, list[Match]]:
     """Return the adjusted entropy and the patterns used to compute it.
 
-    char_bits is what one random character is worth (raw entropy / length).
-    The password is split into patterns and leftover random characters, in
-    whichever way needs the fewest bits, because that is the cheapest way for
-    an attacker to guess it. The result is never above the raw entropy.
+    char_bits is how many bits one random character is worth (raw entropy /
+    length). The password gets split into patterns and leftover random
+    characters in whatever way needs the fewest bits, since that's the cheapest
+    way for an attacker to guess it. The result is never higher than the raw
+    entropy.
     """
     n = len(password)
     ending_at: list[list[Match]] = [[] for _ in range(n + 1)]
     for m in find_patterns(password, char_bits):
         ending_at[m.end].append(m)
 
-    # best[i] = fewest bits to guess the first i characters,
-    # choice[i] = the pattern ending at i that achieves it (None: a random character).
+    # best[i] is the fewest bits needed to guess the first i characters, and
+    # choice[i] is the pattern ending at i that gets there (None means a random character).
     best = [0.0] * (n + 1)
     choice: list[Match | None] = [None] * (n + 1)
     for i in range(1, n + 1):

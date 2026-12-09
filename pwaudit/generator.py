@@ -1,12 +1,12 @@
 """Generate random passwords and passphrases.
 
-Always use the `secrets` module for this, never `random`: `random` is built for
-simulations, and its output can be predicted from a few hundred earlier values.
+Use the `secrets` module for this, not `random`. `random` is meant for
+simulations, and its output can be predicted after seeing a few hundred values.
 `secrets` uses the operating system's cryptographically secure generator.
 
-Because these are picked at random, their entropy is exact: an attacker who
-knows exactly how they were made (even this file) still has to try, on
-average, half of all 2^entropy possibilities.
+Since these are truly random, their entropy is exact. Even an attacker who
+knows exactly how they were made (this file included) still has to try half
+of all 2^entropy possibilities on average.
 """
 
 import math
@@ -34,15 +34,16 @@ def generate_password(length: int = 16, use_symbols: bool = True) -> tuple[str, 
         raise ValueError(f"length must be at least {len(classes)}")
 
     pool = "".join(classes)
-    # Draw whole passwords until one has every class. Redrawing the whole
-    # password (instead of patching one) keeps every valid result equally likely.
+    # Keep drawing whole passwords until one has every class. Redrawing the
+    # whole thing, rather than patching in a missing class, keeps every valid
+    # password equally likely.
     while True:
         password = "".join(secrets.choice(pool) for _ in range(length))
         if all(any(c in cls for c in password) for cls in classes):
             break
 
-    # Requiring every class removes a few possibilities; for 8+ characters
-    # this lowers the entropy by under a bit, so the simple formula is close.
+    # Requiring every class rules out a few passwords, but for 8+ characters
+    # that costs less than a bit, so the simple formula is close enough.
     return password, round(length * math.log2(len(pool)), 2)
 
 
@@ -55,8 +56,8 @@ def load_diceware() -> list[str]:
 def generate_passphrase(words: int = 6, separator: str = "-") -> tuple[str, float]:
     """Return a passphrase of random words and its entropy in bits.
 
-    Six words from the 7776-word list give about 77.5 bits: as strong as a
-    random 12-character password, and much easier to remember and type.
+    Six words from the 7776-word list give about 77.5 bits. That's as strong as
+    a random 12-character password, and much easier to remember and type.
     """
     if words < 1:
         raise ValueError("words must be at least 1")

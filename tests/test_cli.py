@@ -9,6 +9,8 @@ import unittest
 from unittest import mock
 
 from pwaudit.cli import MAX_PASSWORD_LENGTH, main
+from pwaudit.patterns import analyze
+from pwaudit.strength import calc_entropy
 
 
 def run_cli(argv, stdin=""):
@@ -26,6 +28,25 @@ class TestCheck(unittest.TestCase):
         result = json.loads(out)
         self.assertEqual(result["rating"], "WEAK")
         self.assertEqual([p["kind"] for p in result["patterns"]], ["dictionary", "sequence"])
+
+    def test_report_never_shows_the_password(self):
+        # The password is hidden at the prompt, so the report shouldn't show it
+        # either. Neither the password nor any pattern found in it should appear in
+        # text or JSON output. These passwords were picked so none of their patterns
+        # also shows up in the advice text, the way "qwerty" does.
+        for password in ["Password1234", "Dr@g0n!5678", "xyzxyzxyz", "zxcvbnm#Q", "Minh01/01/2006"]:
+            found = [m.token for m in analyze(password, calc_entropy(password) / len(password))[1]]
+            self.assertTrue(found, password)
+            for json_flag in ([], ["--json"]):
+                _, out = run_cli(["--stdin", "--offline", *json_flag], stdin=password + "\n")
+                leaks = [token for token in [password, *found] if token in out]
+                self.assertEqual(leaks, [], (password, json_flag))
+
+    def test_pattern_map(self):
+        _, out = run_cli(["--stdin", "--offline"], stdin="Password1234\n")
+        self.assertIn("  WWWWWWWWSSSS\n", out)
+        self.assertIn("dictionary  characters 1-8", out)
+        self.assertIn("sequence    characters 9-12", out)
 
     def test_check_is_the_default_command(self):
         code, out = run_cli(["--stdin", "--offline"], stdin="Password123!\n")
@@ -58,11 +79,22 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(code, 1)
 
     def test_unicode_through_a_real_pipe(self):
-        # Runs the real program: a piped password must be read as UTF-8,
-        # not the Windows code page, or the wrong hash would be checked.
+        # Runs the real program. A piped password has to be read as UTF-8, not the
+        # Windows code page, or we'd end up checking the wrong hash.
         proc = subprocess.run(
             [sys.executable, "-m", "pwaudit", "--stdin", "--offline", "--json"],
             input="mậtkhẩu\n".encode(),
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(proc.stdout.decode("utf-8"))["length"], 7)
+
+    def test_byte_order_mark_through_a_real_pipe(self):
+        # PowerShell sometimes puts a UTF-8 BOM in front of piped text. It isn't part
+        # of the password, and leaving it in would change the length and the hash.
+        proc = subprocess.run(
+            [sys.executable, "-m", "pwaudit", "--stdin", "--offline", "--json"],
+            input="﻿mậtkhẩu\n".encode(),
             capture_output=True,
             check=True,
         )
