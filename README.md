@@ -86,7 +86,10 @@ pwaudit generate --count 5 --json
 ```
 
 Run `pwaudit -h`, `pwaudit check -h` or `pwaudit generate -h` for every option.
-`pwaudit check` exits with 1 if no password was entered.
+`pwaudit check` exits with 1 if no password was entered, or if it is longer
+than 256 characters. If the breach check fails (no network, or an answer that
+is not HIBP's list of hashes), the report says so instead of calling the
+password safe.
 
 ## How it works
 

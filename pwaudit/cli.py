@@ -23,6 +23,9 @@ from .strength import audit
 
 COMMANDS = ("check", "generate")
 DEFAULT_LENGTH = 16
+# The pattern check takes time growing with the square of the length: a few
+# hundred characters are instant, but a whole file piped in by mistake would hang.
+MAX_PASSWORD_LENGTH = 256
 
 
 def print_report(result: dict) -> None:
@@ -45,7 +48,7 @@ def print_report(result: dict) -> None:
     print("\n--- BREACH CHECK RESULTS ---")
     breach = result["breach"]
     if breach["error"]:
-        print(f"[!] Could not check for breaches (network error): {breach['error']}")
+        print(f"[!] Could not check for breaches: {breach['error']}")
     elif not breach["checked"]:
         print("[-] Breach check skipped (--offline).")
     elif breach["count"]:
@@ -62,10 +65,16 @@ def cmd_check(args: argparse.Namespace) -> int:
     else:
         if not args.json:
             print("=" * 55, "PASSWORD SECURITY AUDITOR & BREACH CHECKER", "=" * 55, sep="\n")
-        password = getpass.getpass("Enter your password: ")
+        try:
+            password = getpass.getpass("Enter your password: ")
+        except EOFError:  # Ctrl+D, or nothing to read
+            password = ""
 
     if not password:
         print("[!] No password entered.", file=sys.stderr)
+        return 1
+    if len(password) > MAX_PASSWORD_LENGTH:
+        print(f"[!] Password too long: at most {MAX_PASSWORD_LENGTH} characters.", file=sys.stderr)
         return 1
 
     result = audit(password, check_breach=not args.offline, use_cache=not args.no_cache)
@@ -165,4 +174,8 @@ def run() -> None:
     # would read a piped "mậtkhẩu" as 11 characters and check the wrong hash.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:  # Ctrl+C at the prompt: quit quietly, no traceback
+        print(file=sys.stderr)
+        sys.exit(130)

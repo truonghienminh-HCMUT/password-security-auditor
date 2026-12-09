@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest import mock
 
-from pwaudit.cli import main
+from pwaudit.cli import MAX_PASSWORD_LENGTH, main
 
 
 def run_cli(argv, stdin=""):
@@ -36,6 +36,25 @@ class TestCheck(unittest.TestCase):
     def test_empty_password(self):
         with contextlib.redirect_stderr(io.StringIO()):
             code, _ = run_cli(["--stdin", "--offline"], stdin="\n")
+        self.assertEqual(code, 1)
+
+    def test_too_long_password(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = run_cli(["--stdin", "--offline"], stdin="a" * (MAX_PASSWORD_LENGTH + 1) + "\n")
+        self.assertEqual(code, 1)
+        self.assertIn("too long", err.getvalue())
+
+    def test_longest_password_is_accepted(self):
+        code, _ = run_cli(["--stdin", "--offline", "--json"], stdin="a" * MAX_PASSWORD_LENGTH + "\n")
+        self.assertEqual(code, 0)
+
+    def test_end_of_input_at_the_prompt(self):
+        with (
+            mock.patch("getpass.getpass", side_effect=EOFError),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code, _ = run_cli(["--offline", "--json"])
         self.assertEqual(code, 1)
 
     def test_unicode_through_a_real_pipe(self):

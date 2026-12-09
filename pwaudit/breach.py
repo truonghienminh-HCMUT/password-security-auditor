@@ -11,7 +11,9 @@ do show that some password starting with that hash was checked on this
 machine. Use use_cache=False (--no-cache) to leave no trace.
 """
 
+import contextlib
 import hashlib
+import re
 import time
 from pathlib import Path
 
@@ -28,22 +30,55 @@ HEADERS = {
     "User-Agent": "password-security-auditor",
 }
 
+# Every line of a real answer: the other 35 characters of a hash, and a count.
+ANSWER_LINE = re.compile(r"[0-9A-F]{35}:[0-9]+")
+
+
+class UnexpectedAnswerError(requests.RequestException):
+    """The server answered, but not with a list of hashes (a proxy's page, a cut-off reply...)."""
+
+
+def _is_valid_answer(text: str) -> bool:
+    # Anything else would be read as "not found": a false all-clear.
+    lines = text.splitlines()
+    return bool(lines) and all(ANSWER_LINE.fullmatch(line) for line in lines)
+
+
+def _read_cache(cache_file: Path) -> str | None:
+    """The cached answer, or None if there is none, it is too old or it is damaged."""
+    try:
+        if time.time() - cache_file.stat().st_mtime >= CACHE_TTL_SECONDS:
+            return None
+        text = cache_file.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return text if _is_valid_answer(text) else None
+
+
+def _write_cache(cache_file: Path, text: str) -> None:
+    # The cache only saves time: if it cannot be written (read-only home
+    # folder, full disk...), the check still works, so the error is ignored.
+    with contextlib.suppress(OSError):
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp_file = cache_file.with_suffix(".tmp")
+        tmp_file.write_text(text, encoding="utf-8", newline="")  # keep HIBP's line endings as sent
+        tmp_file.replace(cache_file)  # all at once, so a crash never leaves half an answer
+
 
 def fetch_range(prefix: str, use_cache: bool = True) -> str:
     """Return HIBP's answer for a 5-character hash prefix."""
     cache_file = CACHE_DIR / f"{prefix}.txt"
 
-    if use_cache and cache_file.exists():
-        age = time.time() - cache_file.stat().st_mtime
-        if age < CACHE_TTL_SECONDS:
-            return cache_file.read_text(encoding="utf-8")
+    if use_cache and (cached := _read_cache(cache_file)) is not None:
+        return cached
 
     response = requests.get(API_URL.format(prefix=prefix), headers=HEADERS, timeout=10)
     response.raise_for_status()
+    if not _is_valid_answer(response.text):
+        raise UnexpectedAnswerError("the answer is not a list of hashes (a proxy, or a cut-off reply?)")
 
     if use_cache:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(response.text, encoding="utf-8")
+        _write_cache(cache_file, response.text)
     return response.text
 
 

@@ -71,6 +71,39 @@ class TestBreach(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
         self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
 
+    def test_unexpected_answer_is_an_error_and_not_cached(self):
+        # Any 200 answer that is not a list of hashes would be read as "not found":
+        # a false all-clear, repeated for a week if it were cached. Made-up samples:
+        for text in (
+            "<html><body>Access denied by proxy</body></html>",  # a page from a proxy the machine trusts
+            ANSWER[:20],  # a reply cut off in the middle of a hash
+            "",  # an empty reply
+        ):
+            with (
+                self.subTest(text=text),
+                mock.patch("pwaudit.breach.requests.get", return_value=fake_response(text)),
+                self.assertRaises(breach.UnexpectedAnswerError),
+            ):
+                breach.check_pwned(PASSWORD)
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
+
+    def test_damaged_cache_is_refreshed(self):
+        cache_file = Path(self.tmp.name) / f"{PREFIX}.txt"
+        cache_file.write_text("", encoding="utf-8")
+        with mock.patch("pwaudit.breach.requests.get", return_value=fake_response(ANSWER)) as get:
+            self.assertEqual(breach.check_pwned(PASSWORD), 1234)
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(cache_file.read_text(encoding="utf-8").splitlines(), ANSWER.splitlines())
+
+    def test_unwritable_cache_still_checks(self):
+        blocker = Path(self.tmp.name) / "a file, not a folder"
+        blocker.write_text("", encoding="utf-8")
+        with (
+            mock.patch.object(breach, "CACHE_DIR", blocker / "hibp"),
+            mock.patch("pwaudit.breach.requests.get", return_value=fake_response(ANSWER)),
+        ):
+            self.assertEqual(breach.check_pwned(PASSWORD), 1234)
+
 
 if __name__ == "__main__":
     unittest.main()
