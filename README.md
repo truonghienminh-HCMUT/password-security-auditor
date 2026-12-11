@@ -201,4 +201,5 @@ tests/              one test file per module
 
 ## License
 
-[MIT](LICENSE)
+The code is under the [MIT License](LICENSE). The bundled word lists keep their
+own licenses (MIT and CC BY 3.0 US): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
